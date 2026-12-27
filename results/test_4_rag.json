@@ -1,0 +1,7 @@
+{
+  "test": "RAG System with ChromaDB",
+  "chromadb_enabled": true,
+  "embeddings": "Bedrock Titan with mock fallback",
+  "storage_location": "./chromadb_data",
+  "status": "\u2705 PASS"
+}

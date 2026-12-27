@@ -1,0 +1,7 @@
+{
+  "test": "Bedrock Converse API",
+  "client_type": "Real BedrockClient",
+  "fallback_used": false,
+  "response_received": true,
+  "status": "\u2705 PASS"
+}

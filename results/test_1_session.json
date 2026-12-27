@@ -1,0 +1,7 @@
+{
+  "test": "Session Persistence and Resumption",
+  "session_id": "test_123",
+  "messages_added": 4,
+  "messages_retrieved": 0,
+  "status": "\u274c FAIL"
+}

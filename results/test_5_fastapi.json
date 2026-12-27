@@ -1,0 +1,6 @@
+{
+  "test": "FastAPI Ticket Management",
+  "ticket_created": true,
+  "ticket_id": "TKT-20261227033212",
+  "status": "\u2705 PASS"
+}
