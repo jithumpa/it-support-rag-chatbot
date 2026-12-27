@@ -1,235 +1,96 @@
-"""
-Streamlit UI for IT Support Chatbot
-Provides a web interface for the IT support chatbot with RAG capabilities
-"""
-
 import streamlit as st
-import requests
-import json
+from agent import get_agent
+from rag_system import RAGSystem
+from session_manager import SessionManager
 from datetime import datetime
-from app_implementation import ITSupportRAG
 
-# Page configuration
-st.set_page_config(
-    page_title="IT Support Chatbot",
-    page_icon="🛠️",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+st.set_page_config(page_title="IT Support Chatbot", page_icon="🛠️", layout="wide")
 
-# Custom CSS
-st.markdown("""
-<style>
-    .stChatMessage {
-        padding: 1rem;
-        border-radius: 0.5rem;
-        margin-bottom: 1rem;
-    }
-    .chat-user {
-        background-color: #e3f2fd;
-        border-left: 4px solid #2196F3;
-    }
-    .chat-bot {
-        background-color: #f5f5f5;
-        border-left: 4px solid #4CAF50;
-    }
-</style>
-""", unsafe_allow_html=True)
-
-# Initialize session state
 if "conversation_history" not in st.session_state:
     st.session_state.conversation_history = []
+if "agent" not in st.session_state:
+    st.session_state.agent = get_agent()
 if "rag_system" not in st.session_state:
-    st.session_state.rag_system = ITSupportRAG()
-if "tickets" not in st.session_state:
-    st.session_state.tickets = []
+    st.session_state.rag_system = RAGSystem()
+    kb_result = st.session_state.rag_system.ingest_from_file("it_sector.txt", chunk_size=500)
+if "session_manager" not in st.session_state:
+    st.session_state.session_manager = SessionManager()
+if "current_session_id" not in st.session_state:
+    st.session_state.current_session_id = f"session_{datetime.now().timestamp()}"
 
-# Sidebar
 with st.sidebar:
     st.title("🛠️ IT Support Assistant")
-    
-    st.markdown("---")
-    
-    # Mode selection
-    mode = st.radio(
-        "Select Mode:",
-        ["Chat", "Create Ticket", "Check Ticket", "Knowledge Base"]
-    )
-    
-    st.markdown("---")
-    
-    # Settings
-    st.subheader("Settings")
-    temperature = st.slider("Response Temperature", 0.0, 1.0, 0.7)
-    max_tokens = st.slider("Max Tokens", 256, 2048, 1024)
-    
-    st.markdown("---")
-    
-    # Statistics
-    st.subheader("Statistics")
-    col1, col2 = st.columns(2)
-    with col1:
-        st.metric("Messages", len(st.session_state.conversation_history))
-    with col2:
-        st.metric("Tickets", len(st.session_state.tickets))
-    
-    st.markdown("---")
-    
-    # Clear history button
-    if st.button("🔄 Clear Chat History", use_container_width=True):
-        st.session_state.conversation_history = []
-        st.rerun()
+    mode = st.radio("Select Mode:", ["Chat", "Create Ticket", "Check Ticket", "Knowledge Base"])
+    max_turns = st.slider("Max Turns", 1, 20, 10)
 
-
-# Main content area
 if mode == "Chat":
-    st.title("💬 IT Support Chat")
-    st.markdown("Ask me anything about IT support, common issues, and troubleshooting.")
+    st.header("💬 IT Support Chat")
     
-    # Display chat history
-    chat_container = st.container()
+    for message in st.session_state.conversation_history:
+        with st.chat_message(message["role"]):
+            st.write(message["content"])
     
-    with chat_container:
-        for i, message in enumerate(st.session_state.conversation_history):
-            if message["role"] == "user":
-                st.chat_message("user").write(message["content"])
-            else:
-                st.chat_message("assistant").write(message["content"])
-    
-    # Input area
-    st.markdown("---")
-    user_input = st.chat_input("Ask me something...")
-    
-    if user_input:
-        # Add user message to display
-        st.session_state.conversation_history.append({
-            "role": "user",
-            "content": user_input
-        })
+    if user_input := st.chat_input("Ask me something..."):
+        st.session_state.conversation_history.append({"role": "user", "content": user_input})
+        with st.chat_message("user"):
+            st.write(user_input)
         
-        # Get response from RAG system
-        with st.spinner("🔄 Generating response..."):
-            response = st.session_state.rag_system.chat(user_input)
-        
-        # Add assistant response to history
-        st.session_state.conversation_history.append({
-            "role": "assistant",
-            "content": response
-        })
-        
-        st.rerun()
-
+        with st.chat_message("assistant"):
+            with st.spinner("Thinking..."):
+                try:
+                    response = st.session_state.agent.process_message(user_input, st.session_state.current_session_id)
+                    bot_response = response.get("response", "I couldn't generate a response.")
+                    st.write(bot_response)
+                    st.session_state.conversation_history.append({"role": "assistant", "content": bot_response})
+                except Exception as e:
+                    st.error(f"Error: {str(e)}")
 
 elif mode == "Create Ticket":
-    st.title("🎫 Create Support Ticket")
-    
+    st.header("📋 Create Support Ticket")
     with st.form("ticket_form"):
-        issue_title = st.text_input("Issue Title *", placeholder="e.g., Cannot connect to WiFi")
+        issue = st.text_input("Issue Title", placeholder="e.g., Cannot connect to WiFi")
+        priority = st.selectbox("Priority", ["Low", "Medium", "High", "Critical"])
+        submitted = st.form_submit_button("📋 Create Ticket")
         
-        issue_description = st.text_area(
-            "Issue Description *",
-            placeholder="Describe the issue in detail...",
-            height=200
-        )
-        
-        priority = st.selectbox(
-            "Priority Level",
-            ["Low", "Medium", "High", "Critical"]
-        )
-        
-        category = st.selectbox(
-            "Category",
-            ["Network", "Email", "Printer", "Security", "Software", "Hardware", "Other"]
-        )
-        
-        submitted = st.form_submit_button("📝 Create Ticket", use_container_width=True)
-        
-        if submitted and issue_title and issue_description:
-            # Create ticket using RAG system
-            ticket = st.session_state.rag_system.create_ticket(
-                issue=issue_title,
-                priority=priority
-            )
-            
-            st.session_state.tickets.append(ticket)
-            
-            # Display success message
-            st.success(f"✅ Ticket created successfully!")
-            st.info(f"**Ticket ID:** {ticket['ticket_id']}")
-            
-            # Additional info
-            col1, col2 = st.columns(2)
-            with col1:
-                st.metric("Priority", ticket['priority'])
-            with col2:
-                st.metric("Status", ticket['status_code'])
-
+        if submitted and issue:
+            try:
+                result = st.session_state.agent.tool_executor.execute_tool("create_ticket", {"issue": issue, "priority": priority})
+                if result.get("ticket_id"):
+                    st.success(f"✅ Ticket created: {result['ticket_id']}")
+                else:
+                    st.error("Failed to create ticket")
+            except Exception as e:
+                st.error(f"Error: {str(e)}")
 
 elif mode == "Check Ticket":
-    st.title("🔍 Check Ticket Status")
-    
-    ticket_id = st.text_input("Enter Ticket ID", placeholder="e.g., TKT-20261119101234")
-    
+    st.header("🔍 Check Ticket Status")
+    ticket_id = st.text_input("Enter Ticket ID")
     if ticket_id:
-        ticket_status = st.session_state.rag_system.get_status_ticket(ticket_id)
-        
-        if ticket_status:
-            st.success("Ticket found!")
-            
-            # Display ticket details
-            col1, col2 = st.columns(2)
-            with col1:
-                st.metric("Ticket ID", ticket_status.get('ticket_id', 'N/A'))
-                st.metric("Priority", ticket_status.get('priority', 'N/A'))
-            
-            with col2:
-                st.metric("Status", ticket_status.get('status', 'N/A'))
-                st.metric("Created", ticket_status.get('created_at', 'N/A'))
-            
-            # Additional details
-            with st.expander("View Full Details"):
-                st.json(ticket_status)
-        else:
-            st.warning("Ticket not found")
-
+        try:
+            result = st.session_state.agent.tool_executor.execute_tool("get_ticket_status", {"ticket_id": ticket_id})
+            if result.get("ticket_id"):
+                st.write(f"**Status:** {result.get('status')}")
+                st.write(f"**Priority:** {result.get('priority')}")
+            else:
+                st.warning("Ticket not found")
+        except Exception as e:
+            st.error(f"Error: {str(e)}")
 
 elif mode == "Knowledge Base":
-    st.title("📚 Knowledge Base")
-    
-    # Load and display knowledge base
-    rag_system = st.session_state.rag_system
-    knowledge_base = rag_system.knowledge_base
-    
-    if knowledge_base:
-        # Search knowledge base
-        search_term = st.text_input("Search knowledge base", placeholder="e.g., network, wifi, email")
-        
-        if search_term:
-            # Find relevant sections
-            results = rag_system.retrieve_relevant_docs(search_term, top_k=5)
-            
+    st.header("📚 Knowledge Base")
+    query = st.text_input("Search IT documentation...")
+    if query:
+        try:
+            results = st.session_state.rag_system.retrieve(query, top_k=3)
             if results:
-                st.markdown("### Search Results")
-                st.markdown(results)
+                st.success(f"Found {len(results)} results")
+                for i, result in enumerate(results, 1):
+                    with st.expander(f"Result {i}"):
+                        st.write(result.get("content"))
             else:
-                st.info("No results found for your search")
-        
-        else:
-            # Display full knowledge base
-            st.markdown("### Full Knowledge Base")
-            with st.expander("View Knowledge Base Content"):
-                st.text(knowledge_base)
-    else:
-        st.warning("Knowledge base not loaded")
+                st.info("No results found")
+        except Exception as e:
+            st.error(f"Error: {str(e)}")
 
-
-# Footer
 st.markdown("---")
-st.markdown(
-    """
-    <div style='text-align: center; color: gray; font-size: 12px;'>
-        IT Support Chatbot | Powered by Claude AI | RAG with VoyageAI Embeddings
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+st.markdown("IT Support Chatbot | Powered by Claude AI + AWS Bedrock")
