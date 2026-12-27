@@ -130,8 +130,17 @@ Use available tools: search_knowledge_base, create_ticket, get_ticket_status, se
     
     def _extract_text_response(self, content):
         for item in content:
-            if isinstance(item, dict) and item.get("type") == "text":
-                return item.get("text", "")
+            if isinstance(item, dict):
+                # Try direct "text" key first (Bedrock Converse format)
+                if "text" in item:
+                    text = item.get("text", "")
+                    if text:
+                        return text
+                # Legacy format with "type": "text"
+                elif item.get("type") == "text":
+                    text = item.get("text", "")
+                    if text:
+                        return text
         return None
     
     def _extract_tool_calls(self, content):
